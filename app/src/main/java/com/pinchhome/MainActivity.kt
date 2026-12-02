@@ -26,7 +26,7 @@ import android.widget.TextView
 import android.widget.Toast
 import kotlin.math.roundToInt
 
-/** 模块设置界面（纯代码布局，不依赖 AndroidX） */
+/** 全机型通用版设置界面 */
 class MainActivity : Activity() {
 
     private var prefs: SharedPreferences? = null
@@ -53,10 +53,9 @@ class MainActivity : Activity() {
 
         root.addView(TextView(this).apply {
             text = if (moduleActive) {
-                "✅ 模块已在 LSPosed 中激活\n" +
-                    "请确认 LSPosed 作用域已勾选「ZUI桌面 / 系统桌面 (com.zui.launcher)」（可取消勾选系统界面），首次勾选后点击下方「重启系统桌面」即可生效。"
+                "✅ 模块已在 LSPosed 中激活（全机型通用版）\n请确认作用域已勾选「系统界面 (com.android.systemui)」，首次启用后点击下方按钮重启系统界面即可生效。"
             } else {
-                "⚠️ 模块未激活：请在 LSPosed 中启用本模块，作用域勾选「ZUI桌面 (com.zui.launcher)」，然后点击下方「重启系统桌面」"
+                "⚠️ 模块未激活：请在 LSPosed 中启用本模块并勾选「系统界面 (com.android.systemui)」，然后点击下方重启系统界面"
             }
             setTextColor(if (moduleActive) Color.rgb(40, 180, 100) else Color.rgb(230, 100, 20))
             textSize = 14.5f
@@ -64,30 +63,30 @@ class MainActivity : Activity() {
         })
 
         root.addView(Button(this).apply {
-            text = "重启系统桌面（修改 LSPosed 作用域后点此立即生效）"
-            setOnClickListener { restartLauncher() }
+            text = "重启系统界面（需要 Root，首次勾选作用域后使用）"
+            setOnClickListener { restartSystemUi() }
         })
 
-        root.addView(section("基础手势"))
+        root.addView(section("手势设置"))
         root.addView(Switch(this).apply {
-            text = "启用多指捏合手势"
+            text = "启用捏合手势"
             textSize = 17f
             isChecked = config.enabled
             setOnCheckedChangeListener { _, v -> update { copy(enabled = v) } }
         })
 
         root.addView(Switch(this).apply {
-            text = "停顿就绪与触发时震动反馈"
+            text = "触发与停顿就绪时震动反馈"
             textSize = 17f
             isChecked = config.vibrate
             setOnCheckedChangeListener { _, v -> update { copy(vibrate = v) } }
         })
 
         root.addView(Switch(this).apply {
-            text = "全屏游戏 / 视频中直接响应捏合（无需先滑出状态栏）"
+            text = "停顿时先震动提示，松手再打开后台（关闭则停顿立即打开）"
             textSize = 17f
-            isChecked = config.allowInImmersiveGame
-            setOnCheckedChangeListener { _, v -> update { copy(allowInImmersiveGame = v) } }
+            isChecked = config.releaseToRecents
+            setOnCheckedChangeListener { _, v -> update { copy(releaseToRecents = v) } }
         })
 
         root.addView(label("触发所需手指数"))
@@ -100,13 +99,13 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, id -> update { copy(minFingers = if (id == r5.id) 5 else 4) } }
         })
 
-        root.addView(slider("开始接管窗口的捏合比例", 75, 96, (config.startScale * 100).roundToInt(), { "$it%" }) {
+        root.addView(slider("开始拦截触摸的捏合比例", 70, 95, (config.startScale * 100).roundToInt(), { "$it%" }) {
             update { copy(startScale = it / 100f) }
         })
-        root.addView(slider("回桌面 / 停顿就绪所需的捏合比例（越小需捏得越紧）", 40, 86, (config.commitScale * 100).roundToInt(), { "$it%" }) {
+        root.addView(slider("触发动作的捏合比例（越小需捏得越紧）", 40, 86, (config.commitScale * 100).roundToInt(), { "$it%" }) {
             update { copy(commitScale = it / 100f) }
         })
-        root.addView(slider("停顿多久震动提示可松手进后台", 150, 800, config.holdMs, { "$it ms" }) {
+        root.addView(slider("停顿多久打开多任务", 150, 1000, config.holdMs, { "$it ms" }) {
             update { copy(holdMs = it) }
         })
         root.addView(slider("停顿判定允许的手指微动范围", 6, 32, config.holdSlopDp, { "$it dp" }) {
@@ -115,35 +114,11 @@ class MainActivity : Activity() {
         root.addView(slider("手指落下的最长时间窗（防误触）", 200, 1500, config.landWindowMs, { "$it ms" }) {
             update { copy(landWindowMs = it) }
         })
-        root.addView(slider("快速捏合回桌面的速度阈值", 5, 40, (config.flingVelocity * 10).roundToInt(), { "%.1f/s".format(it / 10f) }) {
+        root.addView(slider("快速捏合速度阈值", 5, 45, (config.flingVelocity * 10).roundToInt(), { "%.1f/s".format(it / 10f) }) {
             update { copy(flingVelocity = it / 10f) }
         })
 
-        // ---------------- 原生窗口动画与动态壁纸模糊 ----------------
-        root.addView(section("原生窗口跟随与动态壁纸模糊（实时生效）"))
-        root.addView(slider("窗口缩小跟手速度（越小越慢，不会一捏就变很小）", 20, 250, (config.shrinkSpeed * 100).roundToInt(), { "%.2f×".format(it / 100f) }) {
-            update { copy(shrinkSpeed = it / 100f) }
-        })
-        root.addView(slider("轻捏缓动阻尼（越大刚捏时越平缓柔和，1.0 为纯线性）", 7, 24, (config.shrinkCurve * 10).roundToInt(), { "%.1f".format(it / 10f) }) {
-            update { copy(shrinkCurve = it / 10f) }
-        })
-        root.addView(slider("捏合时窗口最小尺寸下限（52% 为后台卡片原始大小）", 25, 85, (config.minWindowScale * 100).roundToInt(), { "$it%" }) {
-            update { copy(minWindowScale = it / 100f) }
-        })
-        root.addView(Switch(this).apply {
-            text = "窗口跟随四/五指整体左右上下移动"
-            textSize = 17f
-            isChecked = config.followFingers
-            setOnCheckedChangeListener { _, v -> update { copy(followFingers = v) } }
-        })
-        root.addView(slider("窗口跟随手指移动比例", 0, 160, (config.followFactor * 100).roundToInt(), { "$it%" }) {
-            update { copy(followFactor = it / 100f) }
-        })
-        root.addView(slider("过渡时动态壁纸 / 桌面实时模糊程度", 0, 150, config.blurRadius, { if (it == 0) "不模糊（清晰动态壁纸）" else "$it px" }) {
-            update { copy(blurRadius = it) }
-        })
-
-        root.addView(section("手势沙盒测试区（本地模拟两段式识别）"))
+        root.addView(section("测试区（本地模拟识别，不执行动作）"))
         testPad = TestPadView(this, Handler(Looper.getMainLooper())).apply {
             config = this@MainActivity.config
         }
@@ -158,22 +133,18 @@ class MainActivity : Activity() {
         if (::testPad.isInitialized) testPad.config = config
     }
 
-    private fun restartLauncher() {
+    private fun restartSystemUi() {
         Thread {
             val ok = try {
                 val p = Runtime.getRuntime().exec(
-                    arrayOf("su", "-c", "am force-stop com.zui.launcher; pkill -f com.zui.launcher")
+                    arrayOf("su", "-c", "pkill -f com.android.systemui || killall com.android.systemui")
                 )
                 p.waitFor() == 0
             } catch (_: Throwable) {
                 false
             }
             runOnUiThread {
-                Toast.makeText(
-                    this,
-                    if (ok) "已重启系统桌面，等待 1 秒即可使用手势" else "执行失败，请确认已授予 Root 权限",
-                    Toast.LENGTH_SHORT
-                ).show()
+                if (!ok) Toast.makeText(this, "执行失败，请确认已授予 Root 权限", Toast.LENGTH_LONG).show()
             }
         }.start()
     }
@@ -217,12 +188,11 @@ class MainActivity : Activity() {
     private fun dp(v: Int) = (v * resources.displayMetrics.density).roundToInt()
 }
 
-/** 设置页中的测试区域，实时展示“捏合缩放 -> 停顿震动就绪 -> 松手归位后台”全流程 */
 class TestPadView(context: Context, handler: Handler) : TextView(context), PinchDetector.Callback {
 
     private val detector = PinchDetector(handler, resources.displayMetrics.density, this)
     private val vibrator = context.getSystemService(Vibrator::class.java)
-    private var statusText = "请放上四/五指捏合测试…"
+    private var statusText = "等待四/五指捏合手势…"
 
     var config: Config
         get() = detector.config
@@ -231,7 +201,7 @@ class TestPadView(context: Context, handler: Handler) : TextView(context), Pinch
     init {
         gravity = Gravity.CENTER
         textSize = 17f
-        setBackgroundColor(Color.argb(40, 100, 140, 255))
+        setBackgroundColor(Color.argb(40, 120, 120, 255))
         render(0)
     }
 
@@ -244,39 +214,18 @@ class TestPadView(context: Context, handler: Handler) : TextView(context), Pinch
     }
 
     private fun render(fingers: Int) {
-        text = "当前触点：$fingers  |  手指比例：${"%.2f".format(detector.scale)}\n\n$statusText"
+        text = "当前触点：$fingers  |  缩放比例：${"%.2f".format(detector.scale)}\n\n$statusText"
     }
 
-    override fun onPinchStart(cx: Float, cy: Float) {
-        statusText = "🤏 正在接管窗口…"
-    }
-
-    override fun onPinchProgress(scale: Float, dx: Float, dy: Float) {
-        val winScale = detector.config.previewScaleFor(scale)
-        val prefix = if (detector.isRecentsReady) "📳 后台已就绪（松手即归位进入后台）" else "🤏 窗口跟随中（停顿可呼出后台）"
-        statusText = "$prefix\n预计窗口比例：${(winScale * 100).roundToInt()}%  |  跟随位移：(${dx.toInt()}, ${dy.toInt()})"
-    }
-
+    override fun onPinchStart(cx: Float, cy: Float) { statusText = "🤏 捏合中…" }
     override fun onRecentsReady() {
         if (detector.config.vibrate) {
             runCatching { vibrator?.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK)) }
         }
-        statusText = "📳 震动反馈：后台已就绪！现在松手窗口将归位至后台卡片"
+        statusText = if (detector.config.releaseToRecents) "📳 后台已就绪（松手即打开多任务）" else "✅ 已打开多任务"
     }
-
-    override fun onRecentsUnready() {
-        statusText = "↩️ 已张开手指，取消后台就绪"
-    }
-
-    override fun onCommitHome() {
-        statusText = "✅ 松手触发：窗口原生飞回桌面图标"
-    }
-
-    override fun onCommitRecents() {
-        statusText = "✅ 松手触发：窗口平滑归位至后台任务卡片"
-    }
-
-    override fun onCancel() {
-        statusText = "↩️ 幅度不足：窗口平滑回弹至全屏应用"
-    }
+    override fun onRecentsUnready() { statusText = "↩️ 已张开手指，取消后台就绪" }
+    override fun onCommitHome() { statusText = "✅ 返回桌面" }
+    override fun onCommitRecents() { statusText = "✅ 打开多任务" }
+    override fun onCancel() { statusText = "↩️ 已取消" }
 }

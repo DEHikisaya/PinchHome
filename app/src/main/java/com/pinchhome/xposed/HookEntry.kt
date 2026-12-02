@@ -1,49 +1,56 @@
 package com.pinchhome.xposed
 
+import android.app.Application
+import android.app.Instrumentation
 import de.robv.android.xposed.IXposedHookLoadPackage
+import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedBridge
 import de.robv.android.xposed.XposedHelpers
 import de.robv.android.xposed.callbacks.XC_LoadPackage
 
 /**
- * LSPosed 入口。
+ * LSPosed 入口（全机型通用版，作用域：com.android.systemui）。
  *
- * 新版架构直接注入系统桌面（如 ZUXOS 的 com.zui.launcher）的 Quickstep 服务，
- * 驱动真实的系统窗口动画、Wallpaper Engine 动态壁纸与跨窗口实时模糊；
- * 若用户旧作用域中仍勾选了 com.android.systemui，自动跳过，彻底杜绝 SystemUI 无响应风险。
+ * 在 SystemUI 主进程 Application.onCreate 之后注册全屏手势输入监视器 (InputMonitor)，
+ * 识别到多指捏合后调用 pilferPointers() 拦截触摸，并通过虚拟按键注入触发桌面/多任务。
  */
 class HookEntry : IXposedHookLoadPackage {
 
     override fun handleLoadPackage(lpparam: XC_LoadPackage.LoadPackageParam) {
-        val pkg = lpparam.packageName
-        if (pkg == BuildConfigPkg || pkg == "android" || pkg == "com.android.systemui") {
-            return
-        }
-        // 只在主进程中挂载 TouchInteractionService
-        if (lpparam.processName != pkg) return
+        if (lpparam.packageName != SYSTEMUI || lpparam.processName != SYSTEMUI) return
+        XposedBridge.log("$TAG: loaded into SystemUI (universal edition)")
 
-        val tisClass = XposedHelpers.findClassIfExists(
-            "com.android.quickstep.TouchInteractionService",
-            lpparam.classLoader
-        ) ?: return
-
-        if (quickstepHook != null) return
-        XposedBridge.log("$TAG: installing Quickstep pinch hook into $pkg (${tisClass.name})")
-        try {
-            quickstepHook = QuickstepHook(lpparam.classLoader).also { it.install() }
-        } catch (t: Throwable) {
-            XposedBridge.log("$TAG: install failed in $pkg")
-            XposedBridge.log(t)
-        }
+        XposedHelpers.findAndHookMethod(
+            Instrumentation::class.java,
+            "callApplicationOnCreate",
+            Application::class.java,
+            object : XC_MethodHook() {
+                override fun afterHookedMethod(param: MethodHookParam) {
+                    if (started) return
+                    started = true
+                    val app = param.args[0] as Application
+                    try {
+                        // 必须保持静态强引用：InputEventReceiver 在 native 层仅持有弱引用，
+                        // 若被 GC 回收会导致输入通道无人响应而引发 SystemUI ANR。
+                        service = GestureService(app).also { it.start() }
+                    } catch (t: Throwable) {
+                        XposedBridge.log("$TAG: start failed")
+                        XposedBridge.log(t)
+                    }
+                }
+            }
+        )
     }
 
     companion object {
         const val TAG = "PinchHome"
-        private const val BuildConfigPkg = "com.pinchhome"
+        private const val SYSTEMUI = "com.android.systemui"
 
-        /** 强引用保持 Hook 控制器常驻 */
+        @Volatile
+        private var started = false
+
         @JvmStatic
         @Volatile
-        private var quickstepHook: QuickstepHook? = null
+        private var service: GestureService? = null
     }
 }

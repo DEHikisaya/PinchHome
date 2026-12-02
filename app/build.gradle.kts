@@ -9,16 +9,15 @@ android {
 
     defaultConfig {
         applicationId = "com.pinchhome"
-        minSdk = 33
+        minSdk = 31
         targetSdk = 34
-        versionCode = 6
-        versionName = "2.2"
+        versionCode = 2
+        versionName = "1.1-universal"
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            // 方便直接安装测试：release 也使用 debug 签名
             signingConfig = signingConfigs.getByName("debug")
         }
     }
