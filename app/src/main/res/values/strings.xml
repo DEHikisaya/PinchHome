@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">捏合手势</string>
+    <string name="xposed_description">四/五指捏合飞回桌面，捏合停顿震动松手进后台（原生窗口动画 + 动态壁纸模糊，作用域：系统桌面）</string>
+    <string-array name="xposed_scope">
+        <item>com.zui.launcher</item>
+        <item>com.android.launcher3</item>
+    </string-array>
+</resources>
